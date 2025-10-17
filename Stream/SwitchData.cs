@@ -10,24 +10,25 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MySwitch;
 using NINA.Equipment.Interfaces.Mediator;
+using Prometheus;
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class SwitchData : IDisposable, ISwitchConsumer {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly ISwitchMediator switchMediator;
 
-        public SwitchData(IInfluxDbExporterOptions options, ISwitchMediator switchMediator) {
+        // Cache for dynamically created gauge metrics per switch
+        private readonly ConcurrentDictionary<string, Gauge> switchGauges = new();
+
+        public SwitchData(IPrometheusExporterOptions options, ISwitchMediator switchMediator) {
             this.options = options;
             this.switchMediator = switchMediator;
             this.switchMediator.RegisterConsumer(this);
@@ -36,52 +37,38 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.switchMediator.Disconnected += OnDisconnected;
         }
 
-        private async void SendSwitchData() {
+        private void SendSwitchData() {
             if (!Utilities.Utilities.ConfigCheck(this.options)) return;
             if (!SwitchInfo.Connected) return;
             if (SwitchInfo.ReadonlySwitches == null) return;
             if (SwitchInfo.ReadonlySwitches.Count < 1) return;
 
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
+            try {
+                foreach (var roSwitch in SwitchInfo.ReadonlySwitches) {
+                    if (!double.IsNaN(roSwitch.Value)) {
+                        // Get or create gauge for this specific switch
+                        var gauge = switchGauges.GetOrAdd($"switch_ro_sw{roSwitch.Id}", 
+                            key => Metrics.CreateGauge(
+                                $"nina_{key}",
+                                $"Switch value for {roSwitch.Name}",
+                                new GaugeConfiguration { 
+                                    LabelNames = new[] { "switch_name", "switch_id", "device_name", "profile_name", "host_name" } 
+                                }
+                            ));
 
-            foreach (var roSwitch in SwitchInfo.ReadonlySwitches) {
-                if (!double.IsNaN(roSwitch.Value)) {
-                    points.Add(PointData.Measurement($"switch_ro_sw{roSwitch.Id}")
-                        .Tag("name", roSwitch.Name)
-                        .Field("value", roSwitch.Value)
-                        .Timestamp(timeStamp, WritePrecision.Ns));
+                        var labels = new[] {
+                            roSwitch.Name,
+                            roSwitch.Id.ToString(),
+                            options.TagEquipmentName ? SwitchInfo.Name : "",
+                            options.TagProfileName ? options.ProfileName : "",
+                            options.TagHostname ? options.Hostname : ""
+                        };
+
+                        gauge.WithLabels(labels).Set(roSwitch.Value);
+                    }
                 }
-            }
-
-            if (points.Count > 0) {
-                // Send the points
-                var fullOptions = new InfluxDBClientOptions(options.InfluxDbUrl) {
-                    Token = options.InfluxDbToken,
-                    Bucket = options.InfluxDbBucket,
-                    Org = options.InfluxDbOrgId,
-                };
-
-                if (options.TagProfileName) {
-                    fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-                }
-
-                if (options.TagHostname) {
-                    fullOptions.AddDefaultTag("host_name", options.Hostname);
-                }
-
-                if (options.TagEquipmentName) {
-                    fullOptions.AddDefaultTag("switch_name", SwitchInfo.Name);
-                }
-
-                using var client = new InfluxDBClient(fullOptions);
-
-                try {
-                    var writeApi = client.GetWriteApiAsync();
-                    await writeApi.WritePointsAsync(points);
-                } catch (Exception ex) {
-                    Logger.Error($"Failed to write switch points: {ex.Message}");
-                }
+            } catch (Exception ex) {
+                Logger.Error($"Failed to update switch metrics: {ex.Message}");
             }
         }
 
@@ -92,30 +79,34 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             SendSwitchData();
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "switch_connected")
-                .Field("text", "Switch connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "switch_connected",
+                    "switch",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record switch connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "switch_disconnected")
-                .Field("text", "Switch disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "switch_disconnected",
+                    "switch",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record switch disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

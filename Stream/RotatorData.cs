@@ -10,24 +10,21 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyRotator;
 using NINA.Equipment.Interfaces.Mediator;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class RotatorData : IDisposable, IRotatorConsumer {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly IRotatorMediator rotatorMediator;
 
-        public RotatorData(IInfluxDbExporterOptions options, IRotatorMediator rotatorMediator) {
+        public RotatorData(IPrometheusExporterOptions options, IRotatorMediator rotatorMediator) {
             this.options = options;
             this.rotatorMediator = rotatorMediator;
             this.rotatorMediator.RegisterConsumer(this);
@@ -38,51 +35,30 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.rotatorMediator.Moved += OnRotatorMoved;
         }
 
-        private async void SendRotatorInfo() {
+        private void SendRotatorInfo() {
             if (!Utilities.Utilities.ConfigCheck(this.options)) return;
             if (!RotatorInfo.Connected) return;
 
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-            float valueFloat;
-
-            valueFloat = float.IsNaN(RotatorInfo.MechanicalPosition) ? 0f : RotatorInfo.MechanicalPosition;
-            points.Add(PointData.Measurement("rotator_mechanical_angle")
-                .Field("value", valueFloat)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            valueFloat = float.IsNaN(RotatorInfo.Position) ? 0f : RotatorInfo.Position;
-            points.Add(PointData.Measurement("rotator_angle")
-                .Field("value", valueFloat)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            // Send the points
-            var fullOptions = new InfluxDBClientOptions(options.InfluxDbUrl) {
-                Token = options.InfluxDbToken,
-                Bucket = options.InfluxDbBucket,
-                Org = options.InfluxDbOrgId,
-            };
-
-            if (options.TagProfileName) {
-                fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-            }
-
-            if (options.TagHostname) {
-                fullOptions.AddDefaultTag("host_name", options.Hostname);
-            }
-
-            if (options.TagEquipmentName) {
-                fullOptions.AddDefaultTag("rotator_name", RotatorInfo.Name);
-            }
-
-            using var client = new InfluxDBClient(fullOptions);
-
             try {
-                var writeApi = client.GetWriteApiAsync();
-                await writeApi.WritePointsAsync(points);
+                var labels = GetLabels(RotatorInfo.Name);
+                float valueFloat;
+
+                valueFloat = float.IsNaN(RotatorInfo.MechanicalPosition) ? 0f : RotatorInfo.MechanicalPosition;
+                MetricsRegistry.RotatorMechanicalAngle.WithLabels(labels).Set(valueFloat);
+
+                valueFloat = float.IsNaN(RotatorInfo.Position) ? 0f : RotatorInfo.Position;
+                MetricsRegistry.RotatorAngle.WithLabels(labels).Set(valueFloat);
             } catch (Exception ex) {
-                Logger.Error($"Failed to write focuser points: {ex.Message}");
+                Logger.Error($"Failed to update rotator metrics: {ex.Message}");
             }
+        }
+
+        private string[] GetLabels(string deviceName) {
+            return new[] {
+                options.TagEquipmentName ? deviceName : "",
+                options.TagProfileName ? options.ProfileName : "",
+                options.TagHostname ? options.Hostname : ""
+            };
         }
 
         private RotatorInfo RotatorInfo { get; set; }
@@ -92,46 +68,50 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             SendRotatorInfo();
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "rotator_connected")
-                .Field("text", "Rotator connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "rotator_connected",
+                    "rotator",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record rotator connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "rotator_disconnected")
-                .Field("text", "Rotator disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "rotator_disconnected",
+                    "rotator",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record rotator disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnRotatorMoved(object sender, RotatorEventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "rotator_moved")
-                .Field("title", "Rotator moved")
-                .Field("text", $"Rotator moved to {e.To:F2}°")
-                .Field("rotator_moved_from", e.From)
-                .Field("rotator_moved_to", e.To)
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnRotatorMoved(object sender, RotatorEventArgs e) {
+            try {
+                var labels = new[] {
+                    "rotator_moved",
+                    "rotator",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info($"Rotator moved to {e.To:F2}°");
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record rotator moved event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

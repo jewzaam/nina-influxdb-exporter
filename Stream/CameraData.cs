@@ -10,24 +10,21 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyCamera;
 using NINA.Equipment.Interfaces.Mediator;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class CameraData : IDisposable, ICameraConsumer {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly ICameraMediator cameraMediator;
 
-        public CameraData(IInfluxDbExporterOptions options, ICameraMediator cameraMediator) {
+        public CameraData(IPrometheusExporterOptions options, ICameraMediator cameraMediator) {
             this.options = options;
             this.cameraMediator = cameraMediator;
             this.cameraMediator.RegisterConsumer(this);
@@ -36,76 +33,53 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.cameraMediator.Disconnected += OnDisconnected;
         }
 
-        private async void SendCameraInfo() {
+        private void SendCameraInfo() {
             if (!Utilities.Utilities.ConfigCheck(this.options)) return;
             if (!CameraInfo.Connected) return;
 
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-            double valueDouble;
-
-            valueDouble = double.IsNaN(CameraInfo.Temperature) ? 0d : CameraInfo.Temperature;
-            points.Add(PointData.Measurement("camera_sensor_temperature")
-                .Field("value", valueDouble)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            valueDouble = double.IsNaN(CameraInfo.CoolerPower) ? 0d : CameraInfo.CoolerPower;
-            points.Add(PointData.Measurement("camera_cooler_power")
-                .Field("value", valueDouble)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            var valueInt = (CameraInfo.Battery < 0) ? 0 : CameraInfo.Battery;
-            points.Add(PointData.Measurement("camera_battery_level")
-                .Field("value", valueInt)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            var camera = cameraMediator.GetDevice() is PersistSettingsCameraDecorator decorator
-                ? decorator.Camera
-                : cameraMediator.GetDevice();
-
-            if (camera is QHYCamera) {
-                var qhyCamera = camera as QHYCamera;
-
-                valueDouble = qhyCamera.QhySensorAirPressure;
-                if (!double.IsNaN(valueDouble)) {
-                    points.Add(PointData.Measurement("qhy_sensor_air_pressure")
-                        .Field("value", valueDouble)
-                        .Timestamp(timeStamp, WritePrecision.Ns));
-                }
-
-                valueDouble = qhyCamera.QhySensorHumidity;
-                if (!double.IsNaN(valueDouble)) {
-                    points.Add(PointData.Measurement("qhy_sensor_humidity")
-                        .Field("value", valueDouble)
-                        .Timestamp(timeStamp, WritePrecision.Ns));
-                }
-            }
-
-            // Send the points
-            var fullOptions = new InfluxDBClientOptions(options.InfluxDbUrl) {
-                Token = options.InfluxDbToken,
-            };
-
-            if (options.TagProfileName) {
-                fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-            }
-
-            if (options.TagHostname) {
-                fullOptions.AddDefaultTag("host_name", options.Hostname);
-            }
-
-            if (options.TagEquipmentName) {
-                fullOptions.AddDefaultTag("camera_name", CameraInfo.Name);
-            }
-
-            using var client = new InfluxDBClient(fullOptions);
-
             try {
-                var writeApi = client.GetWriteApiAsync();
-                await writeApi.WritePointsAsync(points, options.InfluxDbBucket, options.InfluxDbOrgId);
+                double valueDouble;
+
+                // Camera sensor temperature
+                valueDouble = double.IsNaN(CameraInfo.Temperature) ? 0d : CameraInfo.Temperature;
+                var labels = GetLabels(CameraInfo.Name);
+                MetricsRegistry.CameraSensorTemperature.WithLabels(labels).Set(valueDouble);
+
+                // Cooler power
+                valueDouble = double.IsNaN(CameraInfo.CoolerPower) ? 0d : CameraInfo.CoolerPower;
+                MetricsRegistry.CameraCoolerPower.WithLabels(labels).Set(valueDouble);
+
+                // Battery level
+                var valueInt = (CameraInfo.Battery < 0) ? 0 : CameraInfo.Battery;
+                MetricsRegistry.CameraBatteryLevel.WithLabels(labels).Set(valueInt);
+
+                // QHY-specific metrics
+                var camera = cameraMediator.GetDevice() is PersistSettingsCameraDecorator decorator
+                    ? decorator.Camera
+                    : cameraMediator.GetDevice();
+
+                if (camera is QHYCamera qhyCamera) {
+                    valueDouble = qhyCamera.QhySensorAirPressure;
+                    if (!double.IsNaN(valueDouble)) {
+                        MetricsRegistry.QhySensorAirPressure.WithLabels(labels).Set(valueDouble);
+                    }
+
+                    valueDouble = qhyCamera.QhySensorHumidity;
+                    if (!double.IsNaN(valueDouble)) {
+                        MetricsRegistry.QhySensorHumidity.WithLabels(labels).Set(valueDouble);
+                    }
+                }
             } catch (Exception ex) {
-                Logger.Error($"Failed to write camera points: {ex.Message}");
+                Logger.Error($"Failed to update camera metrics: {ex.Message}");
             }
+        }
+
+        private string[] GetLabels(string deviceName) {
+            return new[] {
+                options.TagEquipmentName ? deviceName : "",
+                options.TagProfileName ? options.ProfileName : "",
+                options.TagHostname ? options.Hostname : ""
+            };
         }
 
         private CameraInfo CameraInfo { get; set; }
@@ -115,30 +89,36 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             SendCameraInfo();
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "camera_connected")
-                .Field("text", "Camera connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "camera_connected",
+                    "camera",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info("Camera connected event recorded");
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record camera connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "camera_disconnected")
-                .Field("text", "Camera disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "camera_disconnected",
+                    "camera",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info("Camera disconnected event recorded");
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record camera disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

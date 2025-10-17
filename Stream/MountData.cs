@@ -10,25 +10,22 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
 using NINA.Astrometry;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyTelescope;
 using NINA.Equipment.Interfaces.Mediator;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class MountData : IDisposable, ITelescopeConsumer {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly ITelescopeMediator telescopeMediator;
 
-        public MountData(IInfluxDbExporterOptions options, ITelescopeMediator telescopeMediator) {
+        public MountData(IPrometheusExporterOptions options, ITelescopeMediator telescopeMediator) {
             this.options = options;
             this.telescopeMediator = telescopeMediator;
             this.telescopeMediator.RegisterConsumer(this);
@@ -42,51 +39,29 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.telescopeMediator.Slewed += OnMountSlewed;
         }
 
-        public async void SendMountInfo() {
+        public void SendMountInfo() {
             if (!Utilities.Utilities.ConfigCheck(this.options)) return;
             if (!TelescopeInfo.Connected) return;
 
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-            double valueDouble;
-
-            valueDouble = double.IsNaN(TelescopeInfo.Altitude) ? 0d : TelescopeInfo.Altitude;
-            points.Add(PointData.Measurement("mount_altitude")
-                .Field("value", valueDouble)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            valueDouble = double.IsNaN(TelescopeInfo.Azimuth) ? 0d : TelescopeInfo.Azimuth;
-            points.Add(PointData.Measurement("mount_azimuth")
-                .Field("value", valueDouble)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            // Send the points
-            var fullOptions = new InfluxDBClientOptions(options.InfluxDbUrl) {
-                Token = options.InfluxDbToken,
-                Bucket = options.InfluxDbBucket,
-                Org = options.InfluxDbOrgId,
-            };
-
-            if (options.TagProfileName) {
-                fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-            }
-
-            if (options.TagHostname) {
-                fullOptions.AddDefaultTag("host_name", options.Hostname);
-            }
-
-            if (options.TagEquipmentName) {
-                fullOptions.AddDefaultTag("mount_name", TelescopeInfo.Name);
-            }
-
-            using var client = new InfluxDBClient(fullOptions);
-
             try {
-                var writeApi = client.GetWriteApiAsync();
-                await writeApi.WritePointsAsync(points);
+                var labels = GetLabels(TelescopeInfo.Name);
+
+                double valueDouble = double.IsNaN(TelescopeInfo.Altitude) ? 0d : TelescopeInfo.Altitude;
+                MetricsRegistry.MountAltitude.WithLabels(labels).Set(valueDouble);
+
+                valueDouble = double.IsNaN(TelescopeInfo.Azimuth) ? 0d : TelescopeInfo.Azimuth;
+                MetricsRegistry.MountAzimuth.WithLabels(labels).Set(valueDouble);
             } catch (Exception ex) {
-                Logger.Error($"Failed to write mount points: {ex.Message}");
+                Logger.Error($"Failed to update mount metrics: {ex.Message}");
             }
+        }
+
+        private string[] GetLabels(string deviceName) {
+            return new[] {
+                options.TagEquipmentName ? deviceName : "",
+                options.TagProfileName ? options.ProfileName : "",
+                options.TagHostname ? options.Hostname : ""
+            };
         }
 
         private TelescopeInfo TelescopeInfo { get; set; }
@@ -96,90 +71,96 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             SendMountInfo();
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "mount_connected")
-                .Field("text", "Mount connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "mount_connected",
+                    "mount",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record mount connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "mount_disconnected")
-                .Field("text", "Mount disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "mount_disconnected",
+                    "mount",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record mount disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnMountParked(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "mount_parked")
-                .Field("text", "Mount has parked")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnMountParked(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "mount_parked",
+                    "mount",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record mount parked event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnMountUnparked(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "mount_unparked")
-                .Field("text", "Mount has unparked")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnMountUnparked(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "mount_unparked",
+                    "mount",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record mount unparked event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnMountHomed(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "mount_homed")
-                .Field("text", "Mount has homed")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnMountHomed(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "mount_homed",
+                    "mount",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record mount homed event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnMountSlewed(object sender, MountSlewedEventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            var fromCoords = e.From.Transform(Epoch.J2000);
-            var toCoords = e.To.Transform(Epoch.J2000);
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "mount_slewed")
-                .Field("title", "Mount slewed")
-                .Field("text", $"Mount slewed to {toCoords.RAString}, {toCoords.DecString} ({toCoords.Epoch})")
-                .Field("mount_slew_from_ra", fromCoords.RAString)
-                .Field("mount_slew_from_dec", fromCoords.DecString)
-                .Field("mount_slew_to_ra", toCoords.RAString)
-                .Field("mount_slew_to_dec", toCoords.DecString)
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnMountSlewed(object sender, MountSlewedEventArgs e) {
+            try {
+                var toCoords = e.To.Transform(Epoch.J2000);
+                var labels = new[] {
+                    "mount_slewed",
+                    "mount",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info($"Mount slewed to {toCoords.RAString}, {toCoords.DecString} ({toCoords.Epoch})");
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record mount slewed event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

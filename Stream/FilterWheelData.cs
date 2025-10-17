@@ -10,26 +10,23 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyFilterWheel;
 using NINA.Equipment.Interfaces.Mediator;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class FilterWheelData : IDisposable, IFilterWheelConsumer {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly IFilterWheelMediator filterWheelMediator;
 
         private readonly TimeSpan updateInterval = TimeSpan.FromSeconds(60);
 
-        public FilterWheelData(IInfluxDbExporterOptions options, IFilterWheelMediator filterWheelMediator) {
+        public FilterWheelData(IPrometheusExporterOptions options, IFilterWheelMediator filterWheelMediator) {
             this.options = options;
             this.filterWheelMediator = filterWheelMediator;
             this.filterWheelMediator.RegisterConsumer(this);
@@ -40,57 +37,26 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.filterWheelMediator.FilterChanged += OnFilterChanged;
         }
 
-        private async void SendFilterWheelInfo() {
+        private void SendFilterWheelInfo() {
             if (!Utilities.Utilities.ConfigCheck(this.options)) return;
             if (!FilterWheelInfo.Connected) return;
 
             if (DateTime.Now - LastUpdate < updateInterval) return;
             if (FilterWheelInfo.IsMoving) return;
 
-            if (await SendPoints()) {
-                LastUpdate = DateTime.Now;
-            }
-        }
-
-        private async Task<bool> SendPoints() {
-            var success = false;
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData.Measurement("fwheel_filter")
-                .Field("value", FilterWheelInfo.SelectedFilter.Name)
-                .Timestamp(timeStamp, WritePrecision.S));
-
-            // Send the points
-            var fullOptions = new InfluxDBClientOptions(options.InfluxDbUrl) {
-                Token = options.InfluxDbToken,
-                Bucket = options.InfluxDbBucket,
-                Org = options.InfluxDbOrgId,
-            };
-
-            if (options.TagProfileName) {
-                fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-            }
-
-            if (options.TagHostname) {
-                fullOptions.AddDefaultTag("host_name", options.Hostname);
-            }
-
-            if (options.TagEquipmentName) {
-                fullOptions.AddDefaultTag("focuser_name", FilterWheelInfo.Name);
-            }
-
-            using var client = new InfluxDBClient(fullOptions);
-
             try {
-                var writeApi = client.GetWriteApiAsync();
-                await writeApi.WritePointsAsync(points);
-                success = true;
-            } catch (Exception ex) {
-                Logger.Error($"Failed to write filter wheel points: {ex.Message}");
-            }
+                var labels = new[] {
+                    options.TagEquipmentName ? FilterWheelInfo.Name : "",
+                    FilterWheelInfo.SelectedFilter?.Name ?? "",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
 
-            return success;
+                MetricsRegistry.FilterWheelPosition.WithLabels(labels).Set(FilterWheelInfo.SelectedFilter?.Position ?? -1);
+                LastUpdate = DateTime.Now;
+            } catch (Exception ex) {
+                Logger.Error($"Failed to update filter wheel metrics: {ex.Message}");
+            }
         }
 
         private FilterWheelInfo FilterWheelInfo { get; set; }
@@ -101,48 +67,50 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             SendFilterWheelInfo();
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "fwheel_connected")
-                .Field("text", "Filter Wheel connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "fwheel_connected",
+                    "filter_wheel",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record filter wheel connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "fwheel_disconnected")
-                .Field("text", "Filter Wheel disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "fwheel_disconnected",
+                    "filter_wheel",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record filter wheel disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnFilterChanged(object sender, FilterChangedEventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "filter_change")
-                .Field("title", "Filter changed")
-                .Field("text", $"Filter changed from {e.From.Name} to {e.To.Name}")
-                .Field("filter_from", e.From.Name)
-                .Field("filter_to", e.To.Name)
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
-
-            Logger.Info($"Filter changed from {e.From.Name} to {e.To.Name}");
+        private Task OnFilterChanged(object sender, FilterChangedEventArgs e) {
+            try {
+                var labels = new[] {
+                    "filter_change",
+                    "filter_wheel",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info($"Filter changed from {e.From.Name} to {e.To.Name}");
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record filter change event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

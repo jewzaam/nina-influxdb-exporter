@@ -11,44 +11,15 @@
 #endregion "copyright"
 
 using System.ComponentModel.Composition;
-using System.Diagnostics;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Navigation;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Resources {
+namespace DaleGhent.NINA.PrometheusExporter.Resources {
 
     [Export(typeof(ResourceDictionary))]
     public partial class OptionsDataTemplates : ResourceDictionary {
 
         public OptionsDataTemplates() {
             InitializeComponent();
-        }
-
-        private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e) {
-            var procStartInfo = new ProcessStartInfo() {
-                FileName = e.Uri.AbsoluteUri,
-                UseShellExecute = true,
-            };
-
-            _ = Process.Start(procStartInfo);
-            e.Handled = true;
-        }
-
-        private void PasswordBox_InfluxDbToken_Loaded(object sender, RoutedEventArgs e) {
-            if (sender is PasswordBox elem) {
-                if (elem.DataContext is InfluxDbExporterOptions vm) {
-                    elem.Password = vm.InfluxDbToken;
-                }
-            }
-        }
-
-        private void PasswordBox_InfluxDbToken_PasswordChanged(object sender, RoutedEventArgs e) {
-            if (sender is PasswordBox elem) {
-                if (elem.DataContext is InfluxDbExporterOptions vm) {
-                    vm.SetInfluxDbToken(elem.SecurePassword);
-                }
-            }
         }
     }
 }

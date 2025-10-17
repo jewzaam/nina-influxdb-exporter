@@ -10,21 +10,20 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
+using NINA.Core.Utility;
 using NINA.Equipment.Interfaces.Mediator;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class DomeData : IDisposable {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly IDomeMediator domeMediator;
 
-        public DomeData(IInfluxDbExporterOptions options, IDomeMediator domeMediator) {
+        public DomeData(IPrometheusExporterOptions options, IDomeMediator domeMediator) {
             this.options = options;
             this.domeMediator = domeMediator;
 
@@ -38,98 +37,110 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.domeMediator.Slewed += OnDomeSlewed;
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "dome_connected")
-                .Field("text", "Dome connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "dome_connected",
+                    "dome",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record dome connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "dome_disconnected")
-                .Field("text", "Dome disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "dome_disconnected",
+                    "dome",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record dome disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDomeHomed(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "dome_shutter_homed")
-                .Field("text", "Dome homed")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDomeHomed(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "dome_homed",
+                    "dome",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record dome homed event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDomeParked(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "dome_shutter_parked")
-                .Field("text", "Dome parked")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDomeParked(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "dome_parked",
+                    "dome",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record dome parked event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDomeShutterOpen(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "dome_shutter_open")
-                .Field("text", "Dome shutter opened")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDomeShutterOpen(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "dome_shutter_open",
+                    "dome",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record dome shutter open event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDomeShutterClose(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "dome_shutter_close")
-                .Field("text", "Dome shutter closed")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDomeShutterClose(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "dome_shutter_close",
+                    "dome",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record dome shutter close event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDomeSlewed(object sender, DomeEventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "dome_slewed")
-                .Field("title", "Dome slewed azimith")
-                .Field("text", $"Dome slewed azimith to {e.To:F2}°")
-                .Field("dome_slewed_from", e.From)
-                .Field("dome_slewed_to", e.To)
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDomeSlewed(object sender, DomeEventArgs e) {
+            try {
+                var labels = new[] {
+                    "dome_slewed",
+                    "dome",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info($"Dome slewed azimuth to {e.To:F2}°");
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record dome slewed event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

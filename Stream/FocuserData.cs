@@ -10,24 +10,21 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyFocuser;
 using NINA.Equipment.Interfaces.Mediator;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class FocuserData : IFocuserConsumer {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly IFocuserMediator focuserMediator;
 
-        public FocuserData(IInfluxDbExporterOptions options, IFocuserMediator focuserMediator) {
+        public FocuserData(IPrometheusExporterOptions options, IFocuserMediator focuserMediator) {
             this.options = options;
             this.focuserMediator = focuserMediator;
             this.focuserMediator.RegisterConsumer(this);
@@ -36,50 +33,29 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.focuserMediator.Disconnected += OnDisconnected;
         }
 
-        private async void SendFocuserInfo() {
+        private void SendFocuserInfo() {
             if (!Utilities.Utilities.ConfigCheck(this.options)) return;
             if (!FocuserInfo.Connected) return;
 
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            double valueDouble = double.IsNaN(FocuserInfo.Temperature) ? 0d : FocuserInfo.Temperature;
-            points.Add(PointData.Measurement("focuser_temperature")
-                .Field("value", valueDouble)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            var valueInt = (FocuserInfo.Position < 0) ? 0 : FocuserInfo.Position;
-            points.Add(PointData.Measurement("focuser_position")
-                .Field("value", valueInt)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            // Send the points
-            var fullOptions = new InfluxDBClientOptions(options.InfluxDbUrl) {
-                Token = options.InfluxDbToken,
-                Bucket = options.InfluxDbBucket,
-                Org = options.InfluxDbOrgId,
-            };
-
-            if (options.TagProfileName) {
-                fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-            }
-
-            if (options.TagHostname) {
-                fullOptions.AddDefaultTag("host_name", options.Hostname);
-            }
-
-            if (options.TagEquipmentName) {
-                fullOptions.AddDefaultTag("focuser_name", FocuserInfo.Name);
-            }
-
-            using var client = new InfluxDBClient(fullOptions);
-
             try {
-                var writeApi = client.GetWriteApiAsync();
-                await writeApi.WritePointsAsync(points);
+                var labels = GetLabels(FocuserInfo.Name);
+
+                double valueDouble = double.IsNaN(FocuserInfo.Temperature) ? 0d : FocuserInfo.Temperature;
+                MetricsRegistry.FocuserTemperature.WithLabels(labels).Set(valueDouble);
+
+                var valueInt = (FocuserInfo.Position < 0) ? 0 : FocuserInfo.Position;
+                MetricsRegistry.FocuserPosition.WithLabels(labels).Set(valueInt);
             } catch (Exception ex) {
-                Logger.Error($"Failed to write focuser points: {ex.Message}");
+                Logger.Error($"Failed to update focuser metrics: {ex.Message}");
             }
+        }
+
+        private string[] GetLabels(string deviceName) {
+            return new[] {
+                options.TagEquipmentName ? deviceName : "",
+                options.TagProfileName ? options.ProfileName : "",
+                options.TagHostname ? options.Hostname : ""
+            };
         }
 
         private FocuserInfo FocuserInfo { get; set; }
@@ -89,85 +65,52 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             SendFocuserInfo();
         }
 
-        public async void UpdateEndAutoFocusRun(AutoFocusInfo info) {
-            if (!Utilities.Utilities.ConfigCheck(this.options)) return;
-
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            double afpos = double.IsNaN(info.Position) ? 0d : info.Position;
-            double aftemp = double.IsNaN(info.Temperature) ? 0d : info.Temperature;
-
-            points.Add(PointData.Measurement(options.MeasurementName)
-                .Tag("name", "autofocus")
-                .Field("title", "Autofocus completed")
-                .Field("text", $"Autofocus on filter {info.Filter}, Postion: {afpos}, Temperature: {aftemp}")
-                .Field("autofocus_position", Convert.ToInt32(afpos))
-                .Field("autofocus_temperature", aftemp)
-                .Field("autofocus_filter", info.Filter)
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            // Send the points
-            var fullOptions = new InfluxDBClientOptions(options.InfluxDbUrl) {
-                Token = options.InfluxDbToken,
-                Bucket = options.InfluxDbBucket,
-                Org = options.InfluxDbOrgId,
-            };
-
-            if (string.IsNullOrEmpty(info.Filter)) {
-                info.Filter = "Unknown";
-            }
-            fullOptions.AddDefaultTag("afop_filter", info.Filter);
-
-            if (options.TagProfileName) {
-                fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-            }
-
-            if (options.TagHostname) {
-                fullOptions.AddDefaultTag("host_name", options.Hostname);
-            }
-
-            if (options.TagEquipmentName) {
-                fullOptions.AddDefaultTag("focuser_name", FocuserInfo.Name);
-            }
-
-            using var client = new InfluxDBClient(fullOptions);
-
+        public void UpdateEndAutoFocusRun(AutoFocusInfo info) {
             try {
-                var writeApi = client.GetWriteApiAsync();
-                await writeApi.WritePointsAsync(points);
+                var statusLabels = new[] {
+                    "autofocus_completed",
+                    "focuser",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(statusLabels).Inc();
+                Logger.Info($"Autofocus completed on filter {info.Filter}, Position: {info.Position}, Temperature: {info.Temperature}");
             } catch (Exception ex) {
-                Logger.Error($"Failed to write focuser points: {ex.Message}");
+                Logger.Error($"Failed to record autofocus event: {ex.Message}");
             }
         }
 
         public void UpdateUserFocused(FocuserInfo info) {
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "focuser_connected")
-                .Field("text", "Focuser connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "focuser_connected",
+                    "focuser",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record focuser connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "focuser_disconnected")
-                .Field("text", "Focuser disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "focuser_disconnected",
+                    "focuser",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record focuser disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

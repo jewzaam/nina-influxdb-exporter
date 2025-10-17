@@ -10,24 +10,23 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
 using NINA.Astrometry;
+using NINA.Core.Utility;
 using NINA.Profile.Interfaces;
 using System;
-using System.Collections.Generic;
 using System.Threading;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public class MiscData : IDisposable {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly IProfileService profileService;
 
         private PeriodicTimer timer;
 
-        public MiscData(IInfluxDbExporterOptions options, IProfileService profileService) {
+        public MiscData(IPrometheusExporterOptions options, IProfileService profileService) {
             this.options = options;
             this.profileService = profileService;
         }
@@ -51,30 +50,26 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             GC.SuppressFinalize(this);
         }
 
-        private async void MiscItems() {
+        private void MiscItems() {
             if (!Utilities.Utilities.ConfigCheck(this.options)) return;
 
-            var observerInfo = new ObserverInfo() {
-                Latitude = profileService.ActiveProfile.AstrometrySettings.Latitude,
-                Longitude = profileService.ActiveProfile.AstrometrySettings.Longitude,
-                Elevation = profileService.ActiveProfile.AstrometrySettings.Elevation
-            };
+            try {
+                var observerInfo = new ObserverInfo() {
+                    Latitude = profileService.ActiveProfile.AstrometrySettings.Latitude,
+                    Longitude = profileService.ActiveProfile.AstrometrySettings.Longitude,
+                    Elevation = profileService.ActiveProfile.AstrometrySettings.Elevation
+                };
 
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
+                var timeStamp = DateTime.UtcNow;
 
-            var sunAltitude = AstroUtil.GetSunAltitude(timeStamp, observerInfo);
-            var moonAltitude = AstroUtil.GetMoonAltitude(timeStamp, observerInfo);
+                var sunAltitude = AstroUtil.GetSunAltitude(timeStamp, observerInfo);
+                var moonAltitude = AstroUtil.GetMoonAltitude(timeStamp, observerInfo);
 
-            points.Add(PointData.Measurement("astro_sun_altitude")
-                .Field("value", sunAltitude)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            points.Add(PointData.Measurement("astro_moon_altitude")
-                .Field("value", moonAltitude)
-                .Timestamp(timeStamp, WritePrecision.Ns));
-
-            await Utilities.Utilities.SendPoints(options, points);
+                MetricsRegistry.AstroSunAltitude.Set(sunAltitude);
+                MetricsRegistry.AstroMoonAltitude.Set(moonAltitude);
+            } catch (Exception ex) {
+                Logger.Error($"Failed to update astronomical metrics: {ex.Message}");
+            }
         }
     }
 }

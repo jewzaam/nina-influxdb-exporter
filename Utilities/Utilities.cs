@@ -10,60 +10,22 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using NINA.Core.Utility;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
 using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Utilities {
+namespace DaleGhent.NINA.PrometheusExporter.Utilities {
 
     public class Utilities {
 
-        public static bool ConfigCheck(IInfluxDbExporterOptions options) {
+        public static bool ConfigCheck(IPrometheusExporterOptions options) {
             if (options == null) { return false; }
-            if (!options.AuthWorks) { return false; }
-            if (string.IsNullOrEmpty(options.InfluxDbUrl)) { return false; }
-            if (string.IsNullOrEmpty(options.InfluxDbBucket)) { return false; }
-            if (string.IsNullOrEmpty(options.InfluxDbToken)) { return false; }
-            if (string.IsNullOrEmpty(options.InfluxDbOrgId)) { return false; }
+            if (options.HttpPort <= 0 || options.HttpPort > 65535) { return false; }
 
             return true;
         }
 
         internal static long UnixEpoch(DateTime dateTime) {
             return (long)dateTime.ToUniversalTime().Subtract(DateTime.UnixEpoch).TotalSeconds;
-        }
-
-        public static async Task<bool> SendPoints(IInfluxDbExporterOptions options, List<InfluxDB.Client.Writes.PointData> points) {
-            if (!ConfigCheck(options)) { return false; }
-            if (points == null) { return false; }
-            if (points.Count == 0) { return false; }
-
-            // Send the points
-            var fullOptions = new InfluxDB.Client.InfluxDBClientOptions(options.InfluxDbUrl) {
-                Token = options.InfluxDbToken,
-                Bucket = options.InfluxDbBucket,
-                Org = options.InfluxDbOrgId,
-            };
-
-            if (options.TagProfileName) {
-                fullOptions.AddDefaultTag("profile_name", options.ProfileName);
-            }
-
-            if (options.TagHostname) {
-                fullOptions.AddDefaultTag("host_name", options.Hostname);
-            }
-
-            using var client = new InfluxDB.Client.InfluxDBClient(fullOptions);
-            try {
-                var writeApi = client.GetWriteApiAsync();
-                await writeApi.WritePointsAsync(points);
-                return true;
-            } catch (Exception ex) {
-                Logger.Error($"Failed to send points to InfluxDB: {ex.Message}");
-                return false;
-            }
         }
     }
 }

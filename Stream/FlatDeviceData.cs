@@ -10,21 +10,20 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.Interfaces;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Interfaces;
+using DaleGhent.NINA.PrometheusExporter.Prometheus;
+using NINA.Core.Utility;
 using NINA.Equipment.Interfaces.Mediator;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Stream {
+namespace DaleGhent.NINA.PrometheusExporter.Stream {
 
     public partial class FlatDeviceData : IDisposable {
-        private readonly IInfluxDbExporterOptions options;
+        private readonly IPrometheusExporterOptions options;
         private readonly IFlatDeviceMediator flatDeviceMediator;
 
-        public FlatDeviceData(IInfluxDbExporterOptions options, IFlatDeviceMediator flatDeviceMediator) {
+        public FlatDeviceData(IPrometheusExporterOptions options, IFlatDeviceMediator flatDeviceMediator) {
             this.options = options;
             this.flatDeviceMediator = flatDeviceMediator;
 
@@ -37,89 +36,106 @@ namespace DaleGhent.NINA.InfluxDbExporter.Stream {
             this.flatDeviceMediator.LightToggled += OnLightToggled;
         }
 
-        private async Task OnConnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "calibrator_connected")
-                .Field("text", "Cover/Calibrator connected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnConnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "calibrator_connected",
+                    "flat_device",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record flat device connected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnDisconnected(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "calibrator_disconnected")
-                .Field("text", "Cover/Calibrator disconnected")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnDisconnected(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "calibrator_disconnected",
+                    "flat_device",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record flat device disconnected event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnFlatCoverOpened(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "calibrator_opened")
-                .Field("text", "Cover opened")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnFlatCoverOpened(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "calibrator_opened",
+                    "flat_device",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record flat cover opened event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnFlatCoverClosed(object sender, EventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "calibrator_closed")
-                .Field("text", "Cover closed")
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+        private Task OnFlatCoverClosed(object sender, EventArgs e) {
+            try {
+                var labels = new[] {
+                    "calibrator_closed",
+                    "flat_device",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record flat cover closed event: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnBrightnessChanged(object sender, FlatDeviceBrightnessChangedEventArgs e) {
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
+        private Task OnBrightnessChanged(object sender, FlatDeviceBrightnessChangedEventArgs e) {
+            try {
+                var labels = new[] {
+                    "calibrator_brightness",
+                    "flat_device",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info($"Calibrator brightness changed to {e.To}");
 
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "calibrator_brightness")
-                .Field("title", "Calibrator brightness changed")
-                .Field("text", $"Calibrator brightness changed to {e.To}")
-                .Field("calibrator_brightness_from", e.From)
-                .Field("calibrator_brightness_to", e.To)
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+                // Update brightness gauge
+                var deviceLabels = new[] {
+                    "", // device name not readily available
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.FlatDeviceBrightness.WithLabels(deviceLabels).Set(e.To);
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record flat device brightness change: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
-        private async Task OnLightToggled(object sender, EventArgs e) {
-            var state = flatDeviceMediator.GetInfo().LocalizedLightOnState;
+        private Task OnLightToggled(object sender, EventArgs e) {
+            try {
+                var state = flatDeviceMediator.GetInfo().LocalizedLightOnState;
 
-            var timeStamp = DateTime.UtcNow;
-            var points = new List<PointData>();
-
-            points.Add(PointData
-                .Measurement(options.MeasurementName)
-                .Tag("name", "calibrator_light_toggled")
-                .Field("title", "Calibrator light toggled")
-                .Field("text", $"Calibrator light: {state}")
-                .Field("calibrator_light_state", state)
-                .Timestamp(timeStamp, WritePrecision.Ms));
-
-            await Utilities.Utilities.SendPoints(options, points);
+                var labels = new[] {
+                    "calibrator_light_toggled",
+                    "flat_device",
+                    options.TagProfileName ? options.ProfileName : "",
+                    options.TagHostname ? options.Hostname : ""
+                };
+                MetricsRegistry.StatusCount.WithLabels(labels).Inc();
+                Logger.Info($"Calibrator light: {state}");
+            } catch (Exception ex) {
+                Logger.Error($"Failed to record flat device light toggle: {ex.Message}");
+            }
+            return Task.CompletedTask;
         }
 
         public void Dispose() {

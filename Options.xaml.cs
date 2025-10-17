@@ -13,7 +13,7 @@
 using System.ComponentModel.Composition;
 using System.Windows;
 
-namespace DaleGhent.NINA.InfluxDbExporter {
+namespace DaleGhent.NINA.PrometheusExporter {
 
     [Export(typeof(ResourceDictionary))]
     public partial class Options : ResourceDictionary {
