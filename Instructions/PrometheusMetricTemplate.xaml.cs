@@ -13,12 +13,12 @@
 using System.ComponentModel.Composition;
 using System.Windows;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
+namespace DaleGhent.NINA.PrometheusExporter.Instructions {
 
     [Export(typeof(ResourceDictionary))]
-    public partial class InfluxDbMetricTemplate : ResourceDictionary {
+    public partial class PrometheusMetricTemplate : ResourceDictionary {
 
-        public InfluxDbMetricTemplate() {
+        public PrometheusMetricTemplate() {
             InitializeComponent();
         }
     }

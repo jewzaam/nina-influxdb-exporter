@@ -14,10 +14,8 @@
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using DaleGhent.NINA.InfluxDbExporter.Enums;
-using DaleGhent.NINA.InfluxDbExporter.MetadataClient;
-using InfluxDB.Client.Api.Domain;
-using InfluxDB.Client.Writes;
+using DaleGhent.NINA.PrometheusExporter.Enums;
+using DaleGhent.NINA.PrometheusExporter.MetadataClient;
 using Newtonsoft.Json;
 using NINA.Core.Model;
 using NINA.Core.Utility;
@@ -34,15 +32,15 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
+namespace DaleGhent.NINA.PrometheusExporter.Instructions {
 
-    [ExportMetadata("Name", "InfluxDB Metric")]
-    [ExportMetadata("Description", "Send a measurement to InfluxDB")]
-    [ExportMetadata("Icon", "InfluxDB_Logo_SVG")]
+    [ExportMetadata("Name", "Prometheus Metric")]
+    [ExportMetadata("Description", "Update a Prometheus metric")]
+    [ExportMetadata("Icon", "Prometheus_Logo_SVG")]
     [ExportMetadata("Category", "Utility")]
     [Export(typeof(ISequenceItem))]
     [JsonObject(MemberSerialization.OptIn)]
-    public partial class InfluxDbMetric : SequenceItem, IValidatable {
+    public partial class PrometheusMetric : SequenceItem, IValidatable {
         private readonly ICameraMediator cameraMediator;
         private readonly IDomeMediator domeMediator;
         private readonly IFilterWheelMediator filterWheelMediator;
@@ -59,7 +57,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
         private IWindowService? windowService = null;
 
         [ImportingConstructor]
-        public InfluxDbMetric(ICameraMediator cameraMediator,
+        public PrometheusMetric(ICameraMediator cameraMediator,
                              IDomeMediator domeMediator,
                              IFilterWheelMediator filterWheelMediator,
                              IFlatDeviceMediator flatDeviceMediator,
@@ -88,7 +86,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
                 guiderMediator, rotatorMediator, safetyMonitorMediator, switchMediator,
                 telescopeMediator, weatherDataMediator);
 
-            MeasurementName = InfluxDbExporter.InfluxDbExporterOptions?.MeasurementName ?? "events";
+            MeasurementName = PrometheusExporter.PrometheusExporterOptions?.MeasurementName ?? "events";
         }
 
         private string measurementName = string.Empty;
@@ -117,13 +115,13 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
             }
         }
 
-        private ObservableCollection<InfluxDbMetricEntity> measurementEntities = [];
+        private ObservableCollection<PrometheusMetricEntity> measurementEntities = [];
 
         [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
-        public ObservableCollection<InfluxDbMetricEntity> MeasurementEntities {
+        public ObservableCollection<PrometheusMetricEntity> MeasurementEntities {
             get => measurementEntities;
             private set {
-                ObservableCollection<InfluxDbMetricEntity> newTags = [];
+                ObservableCollection<PrometheusMetricEntity> newTags = [];
 
                 foreach (var tag in value) {
                     if (tag.Name.Equals(string.Empty, StringComparison.OrdinalIgnoreCase) ||
@@ -135,7 +133,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
                 }
 
                 if (newTags.Count == 0) {
-                    newTags.Add(new InfluxDbMetricEntity());
+                    newTags.Add(new PrometheusMetricEntity());
                 }
 
                 measurementEntities = newTags;
@@ -143,9 +141,9 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
             }
         }
 
-        private InfluxDbMetricEntity? selectedEntity;
+        private PrometheusMetricEntity? selectedEntity;
 
-        public InfluxDbMetricEntity? SelectedEntity {
+        public PrometheusMetricEntity? SelectedEntity {
             get => selectedEntity;
             set {
                 if (selectedEntity != value) {
@@ -157,38 +155,10 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken ct) {
-            var points = new List<PointData>();
-
-            var point = PointData.Measurement(MeasurementName)
-                            .Timestamp(DateTime.UtcNow, WritePrecision.Ns);
-
-            foreach (var entity in MeasurementEntities) {
-                if (string.IsNullOrWhiteSpace(entity.Name) || string.IsNullOrWhiteSpace(entity.Value)) {
-                    continue;
-                }
-                switch (entity.Type) {
-                    case MetricEntityTypes.Tag:
-                        point = point.Tag(entity.Name, Utilities.TokenResolver.ResolveTokens(entity.Value, this, metadata));
-                        break;
-
-                    case MetricEntityTypes.Field:
-                        if (double.TryParse(Utilities.TokenResolver.ResolveTokens(entity.Value, this, metadata), out double d)) {
-                            point = point.Field(entity.Name, d);
-                        } else if (bool.TryParse(Utilities.TokenResolver.ResolveTokens(entity.Value, this, metadata), out bool b)) {
-                            point = point.Field(entity.Name, b);
-                        } else {
-                            point = point.Field(entity.Name, Utilities.TokenResolver.ResolveTokens(entity.Value, this, metadata));
-                        }
-                        break;
-
-                    default:
-                        break;
-                }
-            }
-
-            points.Add(point);
-
-            await Utilities.Utilities.SendPoints(InfluxDbExporter.InfluxDbExporterOptions, points);
+            // TODO: Implement Prometheus metric update logic
+            // This would need to update metrics in the MetricsRegistry instead of sending points
+            Logger.Warning("Prometheus Metric instruction is not yet implemented for Prometheus export");
+            await Task.CompletedTask;
         }
 
         public IList<string> Issues { get; set; } = [];
@@ -200,8 +170,8 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
                 i.Add("Measurement name must be set");
             }
 
-            if (!Utilities.Utilities.ConfigCheck(InfluxDbExporter.InfluxDbExporterOptions)) {
-                i.Add("InfluxDB configuration is invalid, please check the plugin options");
+            if (!Utilities.Utilities.ConfigCheck(PrometheusExporter.PrometheusExporterOptions)) {
+                i.Add("Prometheus configuration is invalid, please check the plugin options");
             }
 
             if (MeasurementEntities.Count == 0) {
@@ -225,7 +195,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
             return i.Count == 0;
         }
 
-        public InfluxDbMetric(InfluxDbMetric copyMe) : this(
+        public PrometheusMetric(PrometheusMetric copyMe) : this(
                                         cameraMediator: copyMe.cameraMediator,
                                         domeMediator: copyMe.domeMediator,
                                         filterWheelMediator: copyMe.filterWheelMediator,
@@ -241,7 +211,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
         }
 
         public override object Clone() {
-            return new InfluxDbMetric(this) {
+            return new PrometheusMetric(this) {
                 MeasurementName = MeasurementName,
                 MeasurementDescription = MeasurementDescription,
                 MeasurementEntities = MeasurementEntities,
@@ -264,13 +234,13 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
         // This attribute will auto generate a RelayCommand for the method. It is called <methodname>Command -> OpenConfigurationWindowCommand. The class has to be marked as partial for it to work.
         [RelayCommand]
         private async Task OpenConfigurationWindow(object o) {
-            var conf = new InfluxDbMetricSetup() {
+            var conf = new PrometheusMetricSetup() {
                 MeasurementName = measurementName,
                 MeasurementDescription = measurementDescription,
                 MeasurementEntities = measurementEntities,
             };
 
-            await WindowService.ShowDialog(conf, "InfluxDB Metric Setup", System.Windows.ResizeMode.CanResizeWithGrip, System.Windows.WindowStyle.SingleBorderWindow);
+            await WindowService.ShowDialog(conf, "Prometheus Metric Setup", System.Windows.ResizeMode.CanResizeWithGrip, System.Windows.WindowStyle.SingleBorderWindow);
 
             MeasurementName = conf.MeasurementName;
             MeasurementDescription = conf.MeasurementDescription;
@@ -278,7 +248,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
         }
     }
 
-    public partial class InfluxDbMetricSetup : BaseINPC {
+    public partial class PrometheusMetricSetup : BaseINPC {
 
         //This will create a public property for the class with the same name but a starting capital letter
         //The generated property will have a getter and setter and the setter will automatically raise INotifyPropertyChanged so the UI can update automatically the value
@@ -289,14 +259,14 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
         private string measurementDescription = string.Empty;
 
         [ObservableProperty]
-        private ObservableCollection<InfluxDbMetricEntity> measurementEntities = [];
+        private ObservableCollection<PrometheusMetricEntity> measurementEntities = [];
 
         [ObservableProperty]
-        private InfluxDbMetricEntity? selectedEntity = null;
+        private PrometheusMetricEntity? selectedEntity = null;
 
         [RelayCommand]
         private void AddEntityRow(object o) {
-            MeasurementEntities.Add(new InfluxDbMetricEntity());
+            MeasurementEntities.Add(new PrometheusMetricEntity());
         }
 
         [RelayCommand]
@@ -304,7 +274,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
             if (SelectedEntity != null) {
                 if (MeasurementEntities.Count == 1) {
                     MeasurementEntities.Clear();
-                    MeasurementEntities.Add(new InfluxDbMetricEntity());
+                    MeasurementEntities.Add(new PrometheusMetricEntity());
                     SelectedEntity = null;
                     return;
                 }
@@ -315,7 +285,7 @@ namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
         }
     }
 
-    public class InfluxDbMetricEntity : INotifyPropertyChanged {
+    public class PrometheusMetricEntity : INotifyPropertyChanged {
         private MetricEntityTypes _type = MetricEntityTypes.Field;
         private string _name = string.Empty;
         private string _value = string.Empty;

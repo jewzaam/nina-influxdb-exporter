@@ -17,7 +17,7 @@ using NINA.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Utilities {
+namespace DaleGhent.NINA.PrometheusExporter.Utilities {
 
     public class FailedItem {
         public string Name { get; set; } = string.Empty;

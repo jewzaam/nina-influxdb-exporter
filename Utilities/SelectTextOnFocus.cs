@@ -15,7 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Utilities {
+namespace DaleGhent.NINA.PrometheusExporter.Utilities {
 
     public class SelectTextOnFocus : DependencyObject {
 

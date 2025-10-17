@@ -15,7 +15,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Converters {
+namespace DaleGhent.NINA.PrometheusExporter.Converters {
 
     public class EmptyStringToFontStyleItalic : IValueConverter {
 

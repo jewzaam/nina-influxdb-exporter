@@ -8,7 +8,7 @@
 // </auto-generated>
 //------------------------------------------------------------------------------
 
-namespace DaleGhent.NINA.InfluxDbExporter.Properties {
+namespace DaleGhent.NINA.PrometheusExporter.Properties {
     
     
     [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute()]

@@ -14,7 +14,7 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Utilities {
+namespace DaleGhent.NINA.PrometheusExporter.Utilities {
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "CA1416:Validate platform compatibility", Justification = "NINA is currently Windows-only")]
     public class Security {

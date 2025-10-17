@@ -12,14 +12,14 @@
 
 using System.Windows.Controls;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Instructions {
+namespace DaleGhent.NINA.PrometheusExporter.Instructions {
 
     /// <summary>
-    /// Interaction logic for InfluxDbMetricSetupView.xaml
+    /// Interaction logic for PrometheusMetricSetupView.xaml
     /// </summary>
-    public partial class InfluxDbMetricSetupView : UserControl {
+    public partial class PrometheusMetricSetupView : UserControl {
 
-        public InfluxDbMetricSetupView() {
+        public PrometheusMetricSetupView() {
             InitializeComponent();
         }
     }

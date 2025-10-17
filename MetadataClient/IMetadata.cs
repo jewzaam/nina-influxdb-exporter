@@ -23,7 +23,7 @@ using NINA.Equipment.Equipment.MyTelescope;
 using NINA.Equipment.Equipment.MyWeatherData;
 using System.Globalization;
 
-namespace DaleGhent.NINA.InfluxDbExporter.MetadataClient {
+namespace DaleGhent.NINA.PrometheusExporter.MetadataClient {
 
     public interface IMetadata {
         CameraInfo CameraInfo { get; }

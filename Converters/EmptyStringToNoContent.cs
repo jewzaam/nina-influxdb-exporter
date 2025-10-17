@@ -14,7 +14,7 @@ using System;
 using System.Globalization;
 using System.Windows.Data;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Converters {
+namespace DaleGhent.NINA.PrometheusExporter.Converters {
 
     public class EmptyStringToNoContent : IValueConverter {
 

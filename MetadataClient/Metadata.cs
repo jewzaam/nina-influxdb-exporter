@@ -24,7 +24,7 @@ using NINA.Equipment.Equipment.MyWeatherData;
 using NINA.Equipment.Interfaces.Mediator;
 using System.Globalization;
 
-namespace DaleGhent.NINA.InfluxDbExporter.MetadataClient {
+namespace DaleGhent.NINA.PrometheusExporter.MetadataClient {
 
     public class Metadata : IMetadata {
         private readonly ICameraMediator cameraMediator;

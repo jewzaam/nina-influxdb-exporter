@@ -10,7 +10,7 @@
 
 #endregion "copyright"
 
-using DaleGhent.NINA.InfluxDbExporter.MetadataClient;
+using DaleGhent.NINA.PrometheusExporter.MetadataClient;
 using NINA.Astrometry.Interfaces;
 using NINA.Core.Utility;
 using NINA.Sequencer;
@@ -22,7 +22,7 @@ using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace DaleGhent.NINA.InfluxDbExporter.Utilities {
+namespace DaleGhent.NINA.PrometheusExporter.Utilities {
 
     internal partial class TokenResolver {
         internal const string RuntimeErrorMessage = "An unspecified failure occurred while running this item. Refer to NINA's log for details.";

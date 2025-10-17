@@ -10,7 +10,7 @@
 
 #endregion "copyright"
 
-namespace DaleGhent.NINA.InfluxDbExporter.Enums {
+namespace DaleGhent.NINA.PrometheusExporter.Enums {
 
     public enum MetricEntityTypes {
         Tag,
