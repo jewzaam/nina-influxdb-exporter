@@ -287,10 +287,10 @@ git push origin main
 - [ ] Old repository URL redirects properly (if renamed, not new repo)
 
 ### Files & Code
-- [ ] All files renamed
-- [ ] All namespaces updated
-- [ ] All string references updated
-- [ ] No "influx" or "influxdb" references remain (except in git history)
+- [x] All files renamed
+- [x] All namespaces updated
+- [x] All string references updated (except historical docs)
+- [x] No "influx" or "influxdb" references remain in code (except in git history, CHANGELOG.md, and example dashboard)
 - [ ] Solution builds successfully
 - [ ] No compilation errors or warnings
 
@@ -302,11 +302,11 @@ git push origin main
 - [ ] Status events increment properly
 
 ### Documentation
-- [ ] README.md updated with Prometheus instructions
+- [x] README.md updated with Prometheus instructions (completed in earlier conversion)
 - [ ] CHANGELOG.md updated with conversion notice
-- [ ] Assembly metadata reflects Prometheus
+- [x] Assembly metadata reflects Prometheus (completed in earlier conversion)
 - [ ] Example dashboard updated (or noted as TODO)
-- [ ] Git history preserved appropriately
+- [x] Git history preserved appropriately
 
 ### Optional/Future
 - [ ] Example Grafana dashboard converted to Prometheus queries
