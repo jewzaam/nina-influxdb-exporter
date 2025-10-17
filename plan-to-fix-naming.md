@@ -1,8 +1,43 @@
 # Plan to Fix Naming - InfluxDB to Prometheus
 
-This document outlines all remaining references to "InfluxDB" or "influx" that need to be renamed to "Prometheus" or "prometheus".
+**This is the single source of truth for the naming conversion project.**
 
-## Status: In Progress
+---
+
+## ⚡ Current Status: CODE COMPLETE - Repository Rename Needed
+
+### ✅ What's Done
+- All code files renamed and updated
+- All namespaces changed to `DaleGhent.NINA.PrometheusExporter`
+- Project and solution files renamed
+- 5 commits made with all changes
+- **Branch is ahead of origin/main by 5 commits**
+
+### 🔄 Next Action Required: Rename GitHub Repository
+
+**Your remotes:**
+```
+jewzaam  git@github.com:jewzaam/nina-influxdb-exporter.git  (your fork)
+origin   https://github.com/daleghent/nina-influxdb-exporter.git  (upstream)
+```
+
+**To complete the rename:**
+
+1. **Rename on GitHub**: Go to https://github.com/jewzaam/nina-influxdb-exporter/settings
+   - Change repository name to: `nina-prometheus-exporter`
+   - Click "Rename"
+
+2. **Update local remote**:
+   ```powershell
+   git remote set-url jewzaam git@github.com:jewzaam/nina-prometheus-exporter.git
+   ```
+
+3. **Push your 5 commits**:
+   ```powershell
+   git push jewzaam main
+   ```
+
+---
 
 ---
 
